@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Check the relative links in FEMU's Markdown documentation.
 
-Every relative link in README.md and hw/femu/docs/**/*.md must name a file or
+Every relative link in README.md, README.femu.md and hw/femu/docs/**/*.md must name a file or
 directory that exists, and a "#fragment" on a Markdown target must name a
 heading (or an explicit <a id/name> anchor) in that file. Heading anchors
 follow GitHub's rules, so a link that passes here works on github.com.
@@ -18,7 +18,7 @@ import re
 import sys
 import urllib.parse
 
-DEFAULT_FILES = ["README.md"]
+DEFAULT_FILES = ["README.md", "README.femu.md"]
 DEFAULT_DIRS = ["hw/femu/docs"]
 
 FENCE_RE = re.compile(r"^\s{0,3}(`{3,}|~{3,})")
@@ -152,7 +152,7 @@ def main():
         os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../..")),
         help="repository root (default: derived from this script's path)")
     ap.add_argument("paths", nargs="*",
-                    help="Markdown files to check instead of README.md and "
+                    help="Markdown files to check instead of README.md, README.femu.md and "
                          "hw/femu/docs/**")
     args = ap.parse_args()
     root = os.path.abspath(args.root)

@@ -7,14 +7,14 @@ The table goes between the markers
   <!-- modes-table:start -->
   <!-- modes-table:end -->
 
-in README.md and in every Markdown file under hw/femu/docs/ that has them.
+in README.femu.md and in every Markdown file under hw/femu/docs/ that has them.
 Links in the table are written relative to the file that holds it.
 
 Usage:
   gen-mode-table.py            # rewrite the tables
   gen-mode-table.py --check    # verify only
 
---check exits 1 when a table differs from a fresh rendering, when README.md
+--check exits 1 when a table differs from a fresh rendering, when README.femu.md
 has no markers, or when modes.py disagrees with the tree: an enum symbol with
 the wrong value, a femu_mode value no entry covers, a launcher that is not in
 hw/femu/scripts, or a guide link whose file or heading does not exist.
@@ -123,12 +123,12 @@ def validate(modes):
                 covered.add(m["symbol"])
         if m["launcher"] and not os.path.isfile(os.path.join(SCRIPTS, m["launcher"])):
             errors.append(f"modes.py: {k}: no launcher hw/femu/scripts/{m['launcher']}")
-        err = links["check_link"](ROOT, os.path.join(ROOT, "README.md"),
+        err = links["check_link"](ROOT, os.path.join(ROOT, "README.femu.md"),
                                   "/" + m["guide"])
         if err:
             errors.append(f"modes.py: {k}: guide {err}")
         if m["guest_check"]:
-            err = links["check_link"](ROOT, os.path.join(ROOT, "README.md"),
+            err = links["check_link"](ROOT, os.path.join(ROOT, "README.femu.md"),
                                       "/" + m["guest_check"][1])
             if err:
                 errors.append(f"modes.py: {k}: guest_check {err}")
@@ -139,7 +139,7 @@ def validate(modes):
 
 
 def target_files():
-    out = [os.path.join(ROOT, "README.md")]
+    out = [os.path.join(ROOT, "README.femu.md")]
     for dirpath, _, names in os.walk(os.path.join(ROOT, "hw", "femu", "docs")):
         out.extend(os.path.join(dirpath, n) for n in sorted(names)
                    if n.endswith(".md"))
@@ -168,7 +168,7 @@ def main():
 
     modes = load_modes()
     errors = validate(modes)
-    readme = os.path.join(ROOT, "README.md")
+    readme = os.path.join(ROOT, "README.femu.md")
     found = []
     for path in target_files():
         with open(path, encoding="utf-8") as f:
@@ -191,7 +191,7 @@ def main():
                 f.write(new)
             print(f"wrote {os.path.relpath(path, ROOT)}")
     if readme not in found:
-        errors.append(f"README.md: no {START} ... {END} markers")
+        errors.append(f"README.femu.md: no {START} ... {END} markers")
 
     for e in errors:
         print(e)

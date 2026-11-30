@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Check that the command lines in FEMU's documentation work.
 
-Every fenced code block in README.md and hw/femu/docs/**/*.md is classified
+Every fenced code block in README.femu.md and hw/femu/docs/**/*.md is classified
 by the HTML comment on the line before it, or else by its info string:
 
   <!-- femu-example: NAME [; option: value ...] -->
@@ -157,7 +157,7 @@ class Example:
 
 
 def doc_files():
-    out = [os.path.join(ROOT, "README.md")]
+    out = [os.path.join(ROOT, "README.femu.md")]
     for dirpath, _, names in os.walk(os.path.join(ROOT, "hw", "femu", "docs")):
         out.extend(os.path.join(dirpath, n) for n in sorted(names)
                    if n.endswith(".md"))
@@ -845,7 +845,7 @@ def main():
     ap.add_argument("--timeout", type=int, default=60,
                     help="seconds allowed for one QEMU start (default 60)")
     ap.add_argument("paths", nargs="*",
-                    help="Markdown files instead of README.md and hw/femu/docs/**")
+                    help="Markdown files instead of README.femu.md and hw/femu/docs/**")
     args = ap.parse_args()
     if not (args.lint or args.list or args.qemu):
         ap.error("give --lint, --list, or --qemu")
