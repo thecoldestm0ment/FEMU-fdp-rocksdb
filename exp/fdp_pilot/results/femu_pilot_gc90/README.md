@@ -117,24 +117,9 @@
   - 게스트 커널 147 vs 149: 같은 6.8 계열 소폭 차이
   - root 실행: FEMU 동작은 같음. 장치 데이터 파일·QMP 소켓만 root 소유
 
-## 서버 sudo 래퍼 (`~/tools/femu_sudo/`, 저장소 밖)
+## 서버 sudo 래퍼
 
-- 관리자 sudo 규칙: `build-femu/qemu-system-x86_64` 하나만 root 실행 허용 (`SETENV`, 비번 필요)
-- `03_host_loop.sh` 는 FEMU를 터미널 없이 띄움 (`setsid … < /dev/null`) → 비번 입력 불가 → askpass로 넘김
-- `FEMU_SUDO=1` 은 `sudo -n env …` 형태라 규칙과 안 맞음 → `FEMU_SUDO=0`, `FEMU_BIN` 을 래퍼로
-
-`qemu-sudo.sh` (실제 파일은 `$HOME` 이 펼쳐진 절대 경로. sudo 규칙이 경로를 정확히 비교):
-```sh
-#!/usr/bin/env bash
-export SUDO_ASKPASS=$HOME/tools/femu_sudo/askpass.sh
-exec sudo -A FEMU_MBE_FILE="$FEMU_MBE_FILE" $HOME/FDP_RL/build-femu/qemu-system-x86_64 "$@"
-```
-- `askpass.sh`: 비번 파일(권한 600, 저장소 밖)을 `cat`
-- 확인: 게스트 `systemd-detect-virt` → `kvm`
-- 주의
-  - `host_logs/femu_<run>.log` 의 "명령" 줄에는 래퍼 경로가 찍힘
-  - 종료: 게스트 poweroff·TERM은 sudo가 FEMU에 전달. FEMU가 완전히 멈추면 일반 계정으로 강제 종료 불가 → 관리자
-  - FEMU가 비정상 종료하면 root 소유 `qmp.sock` 이 남아 다음 run이 멈춤 → `rm -f` (일반 계정 폴더라 지울 수 있음)
+- 관리자가 승인한 sudo 래퍼로 FEMU 실행
 
 ## 비교 방법
 
