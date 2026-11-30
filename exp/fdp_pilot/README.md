@@ -73,7 +73,7 @@ gain = 1 − WAF_lan / WAF_single (overwrite 뒤 1/3)
 
 | # | 담당 | 할 일 | 명령 |
 |---|---|---|---|
-| 1–4 | 인구 | PC 보정 → 공간 식 (**끝남**, 1배) | `results/pc_calib_v3_1x/` |
+| 1–4 | pc2 | PC 보정 → 공간 식 (**끝남**, 1배) | `results/pc_calib_v3_1x/` |
 | 5 | 지윤 | 호스트: FEMU 빌드, 게스트 이미지 | 아래 "호스트 준비" |
 | 6 | 지윤 | 게스트: TorFS 포함 db_bench 빌드 | `./00_build.sh femu` (lan3는 `./00_build.sh femu-map` 도) |
 | 7 | 지윤 | 게스트 `config.env` ★ 칸 (장치 이름) | — |
@@ -91,7 +91,7 @@ gain = 1 − WAF_lan / WAF_single (overwrite 뒤 1/3)
 - 결과 회수(게스트 → 호스트)도 3번까지 재시도. 그래도 실패하면 원본은 게스트 결과 폴더에 남음
 - SSH 포트 검사는 실제로 LISTEN 중인 포트만 사용 중으로 봄 (앞 run이 남긴 TIME_WAIT는 통과)
 - **GC 75/95 예비 run 결과 폴더는 이름을 바꿔 둘 것** (`mv ~/fdp_pilot_results ~/fdp_pilot_results_gc75`). 안 바꾸면 같은 이름 run을 건너뛰고 summary가 섞임
-- 시간 (추정, 인구 PC 기준): 70% run 하나 약 8~12시간, 93% run 하나 약 20~30시간 → 70% 두 run 약 1일, 93% 두 run 약 2~2.5일
+- 시간 (추정, pc2 기준): 70% run 하나 약 8~12시간, 93% run 하나 약 20~30시간 → 70% 두 run 약 1일, 93% 두 run 약 2~2.5일
 
 ## 호스트 준비 (Windows + WSL2, RAM 32 GB)
 
@@ -212,7 +212,7 @@ Lan 논문은 OP·물리 용량·RU 개수·II/PI 미공개 (RUH 8개, RU 약 13
 - 균등 랜덤·PID 랜덤·100%라 숫자는 파일럿 예측 아님 (lan6도 실제 배치 효과 없음). GC가 막히는지만 봄
 - 이전 시험(75/95, RUH 8·6개): 실패 0, 빈 RU 최소 11개, RUH 8개는 RUH 5·6이 빈 RU를 끝까지 붙잡음
 
-## 예비 run: GC 75/95 (11/12~13, 인구 PC)
+## 예비 run: GC 75/95 (11/12~13, pc2)
 
 결과: `results/femu_pilot/` (판정에 안 씀). 덮어쓰기 1배, 원래 공간 식.
 
@@ -331,7 +331,7 @@ gain −12.2% → 보류. 시계열로 본 원인:
 - `devcheck`·C1h v1/v2 파싱: 가짜 장치 응답으로 정상·오류 경우 확인
 - `03_host_loop.sh`: 가짜 FEMU·ssh로 4 run 반복, `REP=2`, 건너뛰기, 실패 시 중단, 접속 끊김 재확인, 판정 4가지 확인
 - 빌드: Lan·TorFS 패치 적용과 db_bench 7.2.2 옵션 존재 확인. GCC 13+ 대비 `-include cstdint`
-- 진짜 FEMU 게스트 + db_bench + TorFS: GC 75/95 예비 run 70% 두 개 (인구 PC)
+- 진짜 FEMU 게스트 + db_bench + TorFS: GC 75/95 예비 run 70% 두 개 (pc2)
 - 실행·검증 스크립트 단위 시험 30개 (`test_runcheck.py`, `test_analysis.py`, `test_runner.py`, `test_build.py`): sampler 실패 전파, UUID 불일치 거부, 빌드 검사, 시간 기준 뒤 1/3, 검증 규칙, 컴퓨터 섞임 거부
   - `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest test_runcheck test_analysis test_runner test_build`
 - **안 함**: GC 90/99로 진짜 run
@@ -353,7 +353,7 @@ gain −12.2% → 보류. 시계열로 본 원인:
 ├── host_logs/          femu_<run>_<uuid>.log (실제 FEMU 명령 포함), host_<run>_<uuid>.json, run_<run>_<uuid>.log
 └── summary.txt         WAF 표, 안정 확인, 판정
 
-저장소: results/pc_calib_v3_1x/ (인구 PC 보정), results/femu_pilot/ (GC 75/95 예비 run, 판정에 안 씀)
+저장소: results/pc_calib_v3_1x/ (pc2 보정), results/femu_pilot/ (GC 75/95 예비 run, 판정에 안 씀)
         새 run은 results/femu_pilot_gc90/<컴퓨터>/ 같은 새 폴더로. host_logs·manifest·.build.json까지 통째로
 ```
 

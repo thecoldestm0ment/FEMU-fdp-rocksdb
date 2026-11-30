@@ -1,429 +1,156 @@
-# FEMU - Fast, Accurate, and Extensible NVMe SSD Emulator
+# FEMU-fdp-rocksdb
 
-**Website: [femu-ose.github.io](https://femu-ose.github.io/)** · **Join the FEMU community on [Discord](https://discord.gg/AgPTUJCw7)** for FEMU-related discussions, questions, and ideas. Everyone is welcome!
+**Why does NVMe FDP's data-placement benefit shrink on a full SSD?**
+A FEMU + RocksDB study that separates the *placement gain* of FDP from the *space cost of each reclaim unit handle*.
 
-[![FEMU Version](https://img.shields.io/badge/FEMU-v10.1-brightgreen)](https://github.com/MoatLab/FEMU/releases)
-[![Build Status](https://github.com/MoatLab/FEMU/workflows/CI/badge.svg)](https://github.com/MoatLab/FEMU/actions)
-[![License: GPL v2+](https://img.shields.io/badge/License-GPL%20v2%2B-blue.svg)](https://www.gnu.org/licenses/old-licenses/gpl-2.0.en.html)
-[![Platform](https://img.shields.io/badge/Platform-x86--64-brightgreen)](https://shields.io/)
-[![Website](https://img.shields.io/badge/Website-femu--ose.github.io-blue)](https://femu-ose.github.io/)
-[![Manual](https://img.shields.io/badge/Manual-PDF-red)](https://femu-ose.github.io/pdf/femu-manual.pdf)
+> **Status:** pilot study (Nov 2026) on the FEMU emulator, 2–3 runs per configuration on one server.
+> Results are limited to FEMU's Initially Isolated (II) model and uniform random overwrites. They are not a claim about real FDP SSDs.
 
-```
-  ______ ______ __  __ _    _
- |  ____|  ____|  \/  | |  | |
- | |__  | |__  | \  / | |  | |
- |  __| |  __| | |\/| | |  | |
- | |    | |____| |  | | |__| |
- |_|    |______|_|  |_|\____/  -- A fast, accurate, scalable, and extensible NVMe SSD Emulator
-```
+## Key results
 
-**FEMU** is a fast, accurate, scalable, and extensible NVMe SSD emulator based on QEMU/KVM. It enables full-system evaluation of storage systems and supports multiple SSD architectures for systems research.
+All numbers are lab-server means of 2–3 runs (43 runs in total). WAF is measured over the last third of the overwrite phase.
 
-> **New to FEMU? Start with [The FEMU Manual (PDF)](https://femu-ose.github.io/pdf/femu-manual.pdf).** One
-> document covers building and running FEMU, its architecture and the design of each
-> component, every mode and feature, every parameter, measuring, troubleshooting and
-> contributing, with diagrams throughout.
+| | 70% | 85% | 93% |
+|---|---|---|---|
+| Level-based placement (`lan`) vs. one group (`single`): WAF change | **−10.88%** (better) | **+3.26%** (worse) | **+5.84%** (worse) |
+| Cost of 4 extra empty handles (`single` → `single6`) | +4.05% | +10.34% | +18.73% |
+| Placement gain at equal handle count (`single6` → `lan`) | 14.35% | 6.42% | 10.85% |
+| Three groups instead of five (`lan` → `lan3`): WAF change | −1.39% | +1.06% | **−6.77%** |
+| Removing only the MANIFEST handle (`lan` → `lan5`): WAF change | – | – | **−4.93%** |
 
-FEMU is supported by the U.S. National Science Foundation through [NSF POSE award #2550145](https://www.nsf.gov/awardsearch/showAward?AWD_ID=2550145),
-*Toward a Community-Driven Fast Emulator (FEMU) Ecosystem for Next-Generation Storage Systems
-Research and Innovation*.
+Percentages are computed from unrounded means, so recomputing them from the rounded WAF table below can differ by 0.01. `lan5` was run at 93% only.
 
-> **Consolidation in progress (2026).** Features that were previously maintained in separate
-> FEMU-based repositories are being ported into this repository; CXL SSD emulation is already
-> merged as the `femu-cxl-ssd` device. FEMU is also being made easier to configure, script,
-> and drive with AI coding agents. Much of this work is AI-assisted. We believe that careful use of AI-assisted coding,
-> with every change built and regression-tested in CI and reviewed by the maintainers, will
-> help FEMU reach a more organized code structure and better efficiency. A more thorough
-> review is under way in parallel; in the meantime, some existing behavior may change or
-> regress. Please report bugs, regressions, and feature requests through
-> [GitHub Issues](https://github.com/MoatLab/FEMU/issues) or
-> [Discord](https://discord.gg/AgPTUJCw7). Contributions made with your own coding agents are
-> welcome too: feel free to submit pull requests. Please read the
-> [AI policy](hw/femu/docs/ai-policy.md) first; AI-assisted commits carry an `Assisted-by:` line.
+- **The ranking flips between 70% and 85% utilization.** Level-based placement wins at 70% and loses at 85% and 93%.
+- **Separating data lowered WAF in all six matched comparisons** (`lan` vs. `single6` and `lan3` vs. `single4`, at each utilization). The control policies attribute the high-utilization loss mainly to handle cost: open RUs that GC cannot reclaim. The cost of one handle grows from about 1% of WAF at 70% to about 4–5% at 93%.
+- **One rarely written handle explains most of the 93% loss** (about 89% of `lan`'s excess WAF over `single`). MANIFEST receives about 0% of host writes. Giving it no handle of its own (`lan5`) lowers WAF by 4.93% versus `lan`, back to the level of `single` (+0.63%, within run-to-run spread).
+- **Fewer groups help only at 93%.** Three groups (`lan3`) beat `lan` by 6.77% at 93%, but show no difference at 70% or 85% (within ±2%).
+- **Run-to-run spread** for the same policy and utilization was 0.2–2.0%. That is smaller than the flip (about 16 percentage points between 70% and 93%) and the change in handle cost.
+- **A second machine agreed in direction.** Single runs on a secondary PC (70% and 93%) gave the same sign as the server means for all 9 compared values. They are not included in the numbers above.
 
-## Table of Contents
+## Background
 
-[Overview](#overview) · [Features](#features) · [Architecture](#architecture) ·
-[Requirements](#system-requirements) · [Installation](#installation) ·
-[Quick Start](#quick-start) · [Where to Go Next](#where-to-go-next) ·
-[Usage](#usage) · [Configuration](#configuration) · [Development](#development) ·
-[Troubleshooting](#troubleshooting) · [Citation](#research--citation) ·
-[Contributing](#contributing) · [Support](#support) · [License](#license) ·
-[Acknowledgments](#acknowledgments)
+FDP lets the host tag writes with a placement ID (PID), so data with a similar lifetime lands in the same reclaim unit (RU) and GC copies less.
+Each data group needs its own reclaim unit handle (RUH, "handle" below). GC cannot reclaim an RU that a handle is still filling, so handles take free space away from GC. In FEMU, every configured handle holds one open RU from the start, even before any data arrives, so each extra handle removes one RU of free space.
+When the SSD is nearly full, that space cost can outweigh the placement gain.
 
-The full documentation starts at the [doc map](hw/femu/docs/README.md), and the
-same pages are collected in [the FEMU Manual (PDF)](https://femu-ose.github.io/pdf/femu-manual.pdf). What
-changed since the last release is in the [changelog](hw/femu/docs/CHANGELOG.md).
+Lan et al. reported on a real FDP SSD that FDP's WAF reduction drops from 33–37% at 70–80% utilization to 12–13% above 90%, but did not measure how much each cause contributes. This study measures the two effects separately with control policies.
 
-## Overview
+## Setup
 
-FEMU bridges the gap between SSD hardware platforms and SSD simulators. It
-runs the full system stack (applications, OS and the NVMe interface) on
-emulated SSDs of several architectures, each with configurable parameters.
+| Item | Value |
+|---|---|
+| Emulator | FEMU black-box SSD mode, FDP implementation from WARP (FAST'26) |
+| Capacity | 24 GiB user (192 RUs), 211 physical RUs, OP 9.9%, RU 128 MiB |
+| Isolation and GC | All RUHs Initially Isolated; GC copies go to the last RUH. Greedy GC: background below 10% free RUs, forced below 1% (90/99) |
+| Storage engine | RocksDB 7.2.2 with the Lan et al. level-hint patch, TorFS (xNVMe), no compression |
+| Workload | Load (`filluniquerandom`, 1 thread) → uniform random overwrite of 2× the logical data (4 threads); key 16 B, value 1 KB |
+| Utilization | 70% / 85% / 93% target (actual 69.2% / 83.8% / 91.8%), sized with a calibrated space formula that includes 2 GiB of TorFS metadata |
+| Host | 2× Xeon Gold 6226R (64 threads), 251 GiB RAM, Ubuntu 24.04.2; guest VM 4 vCPU, 8 GB, KVM |
 
-### Key Benefits
+### Policies
 
-- **Fast**: NoSSD mode completes I/O in a few microseconds to tens of
-  microseconds, depending on the host ([NoSSD](hw/femu/docs/modes/nossd.md)).
-- **Accurate**: the SSD modes charge NAND, channel and garbage collection time
-  from a configurable [timing model](hw/femu/docs/concepts/timing-model.md).
-- **Scalable**: several devices and namespaces per VM, within the
-  [host sizing limits](hw/femu/docs/concepts/security-and-limits.md).
-- **Extensible**: each mode is a separate backend under `hw/femu/`
-  ([code structure](hw/femu/docs/development/code-structure.md)).
+| Policy | Groups (data sharing one handle) | Handles incl. GC | Role |
+|---|---|---|---|
+| `single` | everything in one group | 2 | baseline |
+| `single4` | one group + 2 empty handles | 4 | control for `lan3` |
+| `single6` | one group + 4 empty handles | 6 | control for `lan` |
+| `lan` | WAL / L0–L3 / L4 / L5+ / MANIFEST | 6 | Lan et al. level-based placement |
+| `lan5` | {WAL, MANIFEST} / L0–L3 / L4 / L5+ | 5 | variant: MANIFEST handle removed |
+| `lan3` | {WAL, MANIFEST, L0–L3} / L4 / L5+ | 4 | variant: 3 groups |
 
-## Features
+- **Handle cost** = WAF_single6 / WAF_single − 1
+- **Placement gain** = 1 − WAF_lan / WAF_single6
 
-<!-- modes-table:start -->
-<!-- Generated from hw/femu/docs/modes.py by hw/femu/scripts/gen-mode-table.py; edit modes.py, not this table. -->
+Both are indirect measures based on the control policies. The ranking and the `lan` → `lan5` → `lan3` comparisons are measured directly.
 
-| Mode or feature | Use it for | Turn it on with | Guest kernel | Guest tools | Host needs | Launcher | Checked |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| [NoSSD](hw/femu/docs/modes/nossd.md) | fast NVMe device in DRAM, no flash timing | `femu_mode=2` (the default) | any with the NVMe driver | nvme-cli, fio | none beyond the common ones | `run-nossd.sh` | CI: realize, Identify, write and read back |
-| [BlackBox SSD (BBSSD)](hw/femu/docs/modes/blackbox.md) | a commercial SSD: device FTL, GC, NAND timing | `femu_mode=1` | any with the NVMe driver | nvme-cli, fio | about 17 GiB free RAM for the launcher's 12 GiB device | `run-blackbox.sh` | CI: realize, Identify, write and read back; guest: [quick start, run end to end](hw/femu/docs/getting-started/quick-start.md) |
-| [Zoned Namespace (ZNS)](hw/femu/docs/modes/zns.md) | zoned storage research | `femu_mode=3` | 5.9 or newer with `CONFIG_BLK_DEV_ZONED=y`; 4 KiB guest pages | nvme-cli 1.12 or newer for `nvme zns` | none beyond the common ones | `run-zns.sh` | CI: realize, Identify, write and read back |
-| [Open-Channel SSD 1.2](hw/femu/docs/modes/ocssd.md) | host-managed FTL research | `femu_mode=0,lver=1` | 4.16 to 5.14 (LightNVM was removed in 5.15) | LightNVM tools, or SPDK on newer kernels | none beyond the common ones | `run-whitebox.sh` | CI: realize, Identify |
-| [Open-Channel SSD 2.0](hw/femu/docs/modes/ocssd.md) | host-managed FTL research | `femu_mode=0` (`lver=2` is the default) | 4.17 to 5.14 (LightNVM was removed in 5.15) | LightNVM tools, or SPDK on newer kernels | none beyond the common ones | `run-whitebox.sh` | CI: realize, Identify |
-| [Key-value SSD (KV)](hw/femu/docs/modes/kvssd.md) | key-value store research | `femu_mode=5` | 6.0 or newer; no block device, the namespace is `/dev/ngXnY` | nvme-cli `io-passthru`, `hw/femu/scripts/kv-probe.c` | none beyond the common ones | `run-kvssd.sh` | CI: realize, Identify, store and retrieve |
-| [Computational storage (CSD)](hw/femu/docs/modes/csd.md) | running programs next to the data | `femu_mode=4,fdm_size=<MiB>` | any with the NVMe driver | `hw/femu/tests/csd` tools | `csd_program_dir` for shared-library programs; `--enable-csd-ubpf` build for eBPF programs | `run-csd.sh` | CI: realize, Identify, write and read back |
-| [Flexible Data Placement (FDP)](hw/femu/docs/features/fdp.md) | placement hints on a BBSSD | `femu-subsys,fdp=on,fdp.nruh=<n>` and `femu,femu_mode=1,subsys=<id>` | any with the NVMe driver; placement hints need passthrough or io_uring commands | nvme-cli with `nvme fdp` | none beyond the common ones | `run-blackbox-fdp.sh` | CI: realize, Identify, write and read back |
-| [Multiple namespaces](hw/femu/docs/features/multi-namespace.md) | several namespaces, each with its own mode | `namespaces=<n>`, optionally `namespace_sizes` and `namespace_modes` | any with the NVMe driver (ZNS namespaces need what ZNS needs) | nvme-cli | none beyond the common ones | none | CI: realize, Identify, write and read back |
-| [Namespace management](hw/femu/docs/features/ns-management-and-pi.md#namespace-management) | create, delete and attach namespaces at run time | `ns_mgmt=on` on a NoSSD or BBSSD controller; `femu-subsys,ns_mgmt=on` to share namespaces | any with the NVMe driver | nvme-cli `create-ns`, `attach-ns` | none beyond the common ones | none | CI: realize, Identify, write and read back |
-| [Metadata and protection information](hw/femu/docs/features/ns-management-and-pi.md#metadata-and-protection-information) | per-block metadata, PI types 1 to 3 | `meta=<bytes>,mc=<mask>`, plus `pi=on` with `meta` of 8 or more | `CONFIG_BLK_DEV_INTEGRITY=y` to use metadata formats through the block layer | nvme-cli `format` | none beyond the common ones | none | CI: realize, Identify, write and read back |
-| [CXL SSD, `der=off`](hw/femu/docs/modes/cxl-ssd.md) | CXL memory backed by flash, all accesses trapped | `femu-cxl-ssd` below `pxb-cxl` and `cxl-rp` on `-machine q35,cxl=on` | `CONFIG_CXL_BUS`, `CXL_PCI`, `CXL_ACPI`, `CXL_MEM`, `CXL_PORT`, `CXL_REGION`, `CXL_REGION_INVALIDATION_TEST` (in a VM), `DEV_DAX`, `DEV_DAX_CXL`, `DEV_DAX_KMEM` | `cxl-cli`, `daxctl`, `ndctl` | a build with `CONFIG_CXL_MEM_DEVICE` | `run-cxlssd.sh` | CI: realize |
-| [CXL SSD, `der=memslot`](hw/femu/docs/modes/cxl-ssd.md#dermemslot) | cached pages mapped into the guest as KVM memory slots | `der=memslot` on `femu-cxl-ssd` | as for `der=off` | as for `der=off` | KVM (TCG is refused) | `run-cxlssd.sh` | CI: realize |
-| [CXL SSD, `der=cylon`](hw/femu/docs/modes/cxl-ssd.md#dercylon) | cached pages mapped by a Cylon host kernel | `der=cylon,cylon-kernel-ack=on` on `femu-cxl-ssd` | as for `der=off` | as for `der=off` | Cylon host kernel; KVM with EPT A/D bits and the TDP MMU; 4 KiB host pages; a shared, preallocated hugetlb backend. Without them the device warns and uses MMIO | `run-cxlssd.sh` | CI: realize |
-| [CXL caching API (CCA)](hw/femu/docs/features/cxl-cca.md) | guest pins, unpins and invalidates cached pages | `cca=on` on `femu-cxl-ssd` | as for `der=off`; a devdax region | `hw/femu/tools/cca` (`ccactl`, `cca-test`), run as root | as for `der=off` | `run-cxlssd.sh` | CI: realize |
-| [NVMe front end on a CXL SSD](hw/femu/docs/features/cxl-nvme-link.md) | the same media as CXL memory and as an NVMe namespace | `femu,bus=pcie.0,femu_mode=1,cxl_ssd=<id>` after the `femu-cxl-ssd` | as for `der=off`, plus the NVMe driver | as for `der=off`, plus nvme-cli | as for `der=off` | none | CI: realize, Identify, write and read back |
-<!-- modes-table:end -->
+### WAF by policy (lab server, mean of 2–3 runs)
 
-When `femu_mode` is not set, the device runs in NoSSD mode (2). Flexible Data
-Placement is not a separate mode: it is BlackBox with `fdp=on` set on the
-subsystem. The CXL SSD is not an NVMe mode either: `femu-cxl-ssd` is a CXL
-Type-3 memory device whose DRAM page cache sits in front of the BlackBox FTL.
-OpenChannel needs a host that speaks it; LightNVM was removed from Linux in
-5.15. [Choosing a mode](hw/femu/docs/concepts/choosing-a-mode.md) has the full
-decision table.
+| Utilization | single | lan | single6 | single4 | lan3 | lan5 |
+|---|---|---|---|---|---|---|
+| 70% | 2.665 | 2.375 | 2.773 | 2.704 | 2.342 | – |
+| 85% | 4.482 | 4.628 | 4.945 | 4.691 | 4.677 | – |
+| 93% | 7.678 | 8.127 | 9.116 | 8.304 | 7.577 | 7.726 |
 
-## Architecture
+## What I built
+
+- **FEMU changes**
+  - A mode that puts every RUH in Initially Isolated (II) mode.
+  - A per-RUH log of host writes, valid data and invalid-PID writes.
+  - Files: `hw/femu/bbssd/ftl-fdp.c`, `ftl-geom.c`, `hw/femu/nvme-admin.c`, `nvme-io.c`, `femu-props.c`, the FDP docs in `hw/femu/docs/`, and a qtest in `hw/femu/tests/qtest/femu-test.c`.
+- **TorFS patches** (`exp/fdp_pilot/patches/`)
+  - `torfs_force_pid.patch` sends all writes to one PID (`single`, `single4`, `single6`).
+  - `torfs_pid_map.patch` remaps PIDs with `TORFS_PID_MAP` (`lan3`, `lan5`).
+- **Experiment harness** (`exp/fdp_pilot/`)
+  - Build, calibration and run scripts.
+  - A host loop that restarts FEMU for every run, so each run starts on a fresh SSD.
+  - `runcheck.py`, which marks a run invalid if any check fails, including: options actually applied, no invalid-PID writes, completed operation count, no L6 data or L6 compaction, and phase boundaries and counter order.
+  - `pilot.py`, which checks the device and PID setup, summarizes results and applies the judgement rules.
+  - Unit tests for the harness (`test_*.py`).
+- **Analysis**
+  - `results/femu_pilot_gc90/gc_decay.py` splits GC copies into the first move (data RUH → GC RUH) and re-copies inside the GC RUH.
+  - The split matches the device counters within 0.02%.
+- **Pre-registered rules**
+  - The judgement rules and the predictions for `lan3` and `lan5` were written down before those runs and not changed afterwards.
+  - Prediction-vs-result notes are in `exp/fdp_pilot/results/femu_pilot_gc90/README.md`.
+
+### Why GC 90/99 instead of FEMU's default 75/95
+
+In a preliminary 70% run with FEMU's default 75/95 (secondary PC), background GC kept about 52 RUs free, more than the 19-RU over-provisioning. That left only about 14 free RUs for `single` and about 10 for `lan`, and `lan`'s WAF was 12.2% higher. The same run showed two more problems: the space formula missed TorFS metadata (actual utilization 75.9% instead of 70%), and with a 1× overwrite the valid data kept growing until the end.
+Before any reported run, GC was switched to 90/99 (following WARP), 2 GiB of metadata was added to the space formula, and the overwrite was doubled to 2×. With 90/99, the device did not stall even when filled to 100%.
+
+## Repository layout
 
 ```
-         +----------------------------------------------------------+
-         |                      VM / Guest OS                       |
-         |      NVMe block device             CXL memory            |
-         |      (nvme-cli, fio, ...)          (devdax / kmem)       |
-         +------------^^-----------------------------^^-------------+
-                      ||                             ||
-                  PCIe / NVMe                  CXL.mem (Type 3)
-                      ||                             ||
-  +-------------------vv--------------------+ +------vv-------------+
-  |        FEMU NVMe SSD controller         | |    femu-cxl-ssd     |
-  | +------------+ +----------+ +---------+ | |                     |
-  | |  BlackBox  | | WhiteBox | |   ZNS   | | |  DRAM page cache    |
-  | |  (BBSSD)   | | (OCSSD)  | | (ZNSSD) | | |  (FIFO/LIFO/CLOCK/  |
-  | |  + FDP     | |          | |         | | |   S3-FIFO)          |
-  | +------------+ +----------+ +---------+ | |  + direct mapping   |
-  | +------------+ +----------+ +---------+ | |    into the guest   |
-  | |   NoSSD    | |   CSD    | |  KVSSD  | | |                     |
-  | | (ultra-low | | (compute | |  (key-  | | |  misses and dirty   |
-  | |  latency)  | |  storage)| |  value) | | |  evictions go to    |
-  | +------------+ +----------+ +---------+ | |  the BlackBox FTL   |
-  +-----------------------------------------+ +---------------------+
-  |     FTL and NAND flash timing model (all modes except NoSSD)    |
-  +-----------------------------------------------------------------+
-  |                             QEMU/KVM                            |
-  +-----------------------------------------------------------------+
-  |                            Host Linux                           |
-  +-----------------------------------------------------------------+
+exp/fdp_pilot/
+  00_build.sh          # build db_bench with TorFS (femu / femu-map)
+  01_pc_calibrate.sh   # space calibration without FEMU
+  02_femu_run.sh       # one run inside the guest
+  03_host_loop.sh      # host: start FEMU -> run -> copy results -> stop, per run
+  femu/start_femu.sh
+  lib/                 # shared run helpers, db_bench arguments, line-buffer tool
+  config.env           # policies, utilization targets, judgement thresholds
+  pilot.py             # device check, summary and judgement
+  runcheck.py          # per-run validation
+  test_*.py            # unit tests for the harness
+  patches/             # TorFS PID patches
+  results/
+    femu_pilot_gc90/   # reported results (lab/ = lab server, pc2/ = secondary PC), README with the merged tables
+    femu_pilot/        # preliminary 70% runs with GC 75/95 (not used for judgement)
+    pc_calib*/         # space-formula calibration
+  README.md, SETUP_NOTES.md
+hw/femu/               # FEMU source (FDP changes listed above)
 ```
 
-### Core Components
-
-The NVMe controller (NVMe 1.4, reported as version 1.4.0) hands each command
-to the mode backend that owns the namespace. The modes with flash share the
-FTL and NAND timing model, and the emulated medium lives in host DRAM.
-[Architecture](hw/femu/docs/concepts/architecture.md) walks through each
-layer, its source files and its threads.
-
-## System Requirements
-
-An x86_64 Linux host with KVM, Python >= 3.9 and GLib >= 2.66 (Ubuntu 22.04 or
-24.04; CI builds on both). The emulated SSD lives in host DRAM, so the default
-BBSSD launcher needs about 17 GiB of free RAM. Full details, including the
-guest kernel each mode needs:
-[requirements.md](hw/femu/docs/getting-started/requirements.md).
-
-### [Host Environment Compatibility](hw/femu/docs/getting-started/requirements.md#operating-system-and-cpu)
-
-### [Guest Environment Compatibility](hw/femu/docs/getting-started/requirements.md#kernel-per-mode)
-
-OCSSD needs a guest kernel older than 5.15 and ZNS needs 5.9 or newer.
-
-## Installation
-
-```sh
-git clone https://github.com/MoatLab/FEMU.git
-cd FEMU && mkdir build-femu && cd build-femu
-cp ../femu-scripts/femu-copy-scripts.sh . && ./femu-copy-scripts.sh
-sudo ./pkgdep.sh      # Debian/Ubuntu dependencies
-./femu-compile.sh     # builds build-femu/qemu-system-x86_64
-```
-
-Dependencies, optional features (CSD uBPF, CXL SSD), debug builds and common
-build errors: [build.md](hw/femu/docs/getting-started/build.md).
-
-### [Build FEMU](hw/femu/docs/getting-started/build.md)
-
-## Quick Start
-
-From `build-femu/`:
-
-<!-- femu-untested: needs a guest image and KVM; run-blackbox.sh itself is tested by blackbox-launcher -->
-```bash
-./make-guest-image.sh               # Ubuntu 24.04 guest in ~/images/u20s.qcow2
-./run-blackbox.sh                   # terminal 1: boot the guest with a BBSSD
-./run-guest-ssh.sh sudo nvme list   # terminal 2: the emulated SSD is /dev/nvme0n1
-./run-guest-ssh.sh sudo poweroff
-```
-
-The full walk-through, with fio and the write amplification factor, is in
-[quick-start.md](hw/femu/docs/getting-started/quick-start.md). Other ways to
-get a guest image are in
-[guest-image.md](hw/femu/docs/getting-started/guest-image.md).
-
-The emulated SSD lives in memory: nothing written to it survives shutting the
-VM down.
-
-### [1. VM Image Setup](hw/femu/docs/getting-started/guest-image.md)
-
-### [3. Run Your First FEMU Instance](hw/femu/docs/getting-started/quick-start.md#3-boot-the-guest-with-a-bbssd-terminal-1)
-
-### [4. Access the VM](hw/femu/docs/getting-started/guest-image.md#log-in-with-ssh)
-
-## Where to Go Next
-
-| I want to | Read |
-| --- | --- |
-| Read everything in one document | [The FEMU Manual (PDF)](https://femu-ose.github.io/pdf/femu-manual.pdf) |
-| Pick a mode for my experiment | [Choosing a mode](hw/femu/docs/concepts/choosing-a-mode.md) |
-| Set up one mode or feature | the guide linked from the [Features](#features) table |
-| Look up a property, counter or script | [properties](hw/femu/docs/reference/properties.md), [runtime properties](hw/femu/docs/reference/runtime-properties.md), [log pages and counters](hw/femu/docs/reference/log-pages-and-counters.md), [scripts](hw/femu/docs/reference/scripts.md) |
-| Understand how FEMU works | [architecture](hw/femu/docs/concepts/architecture.md), [timing model](hw/femu/docs/concepts/timing-model.md), [security and limits](hw/femu/docs/concepts/security-and-limits.md) |
-| Measure or tune | [measuring](hw/femu/docs/guides/measuring.md), [performance tuning](hw/femu/docs/guides/performance-tuning.md) |
-| Fix a problem | [troubleshooting and FAQ](hw/femu/docs/troubleshooting.md), [debugging](hw/femu/docs/guides/debugging.md) |
-| Change FEMU | [code structure](hw/femu/docs/development/code-structure.md), [testing](hw/femu/docs/guides/testing.md), [CONTRIBUTING.md](CONTRIBUTING.md) |
-| See what changed | [changelog](hw/femu/docs/CHANGELOG.md) |
-
-Everything else is in the [doc map](hw/femu/docs/README.md).
-
-## Usage
-
-Each mode has its own guide, linked from the [Features](#features) table and below.
-
-### [BlackBox SSD Mode (BBSSD)](hw/femu/docs/modes/blackbox.md)
-
-### [Multiple Namespaces](hw/femu/docs/features/multi-namespace.md)
-
-### [WhiteBox SSD Mode (OCSSD)](hw/femu/docs/modes/ocssd.md)
-
-### [Zoned Namespace SSD Mode (ZNSSD)](hw/femu/docs/modes/zns.md)
-
-### [Key-Value SSD Mode (KVSSD)](hw/femu/docs/modes/kvssd.md)
-
-### [NoSSD Mode](hw/femu/docs/modes/nossd.md)
-
-### [Computational Storage Mode (CSD)](hw/femu/docs/modes/csd.md)
-
-CSD mode is derived from [CEMU](https://github.com/cs-qyzhang/CEMU). We thank
-the CEMU authors, Qiuyang Zhang, Jiapin Wang, You Zhou, Peng Xu, Kai Lu,
-Jiguang Wan, Fei Wu and Tao Lu, and Emilio
-([@Emilio597](https://github.com/Emilio597)), who ported it to FEMU in
-[#188](https://github.com/MoatLab/FEMU/pull/188). If you use the CSD mode,
-please also cite CEMU ([BibTeX](hw/femu/docs/modes/csd.md#citation)).
-
-## Configuration
-
-Every device property, with its type, default and meaning, is in
-[properties.md](hw/femu/docs/reference/properties.md), and the QOM counters in
-[runtime-properties.md](hw/femu/docs/reference/runtime-properties.md). Both
-are generated from the binary, and CI fails when they fall out of date.
-`./qemu-system-x86_64 -device femu,help` prints the same descriptions.
-
-### [Persistent Event log retention](hw/femu/docs/reference/log-pages-and-counters.md#persistent-event-log-retention)
-
-### [Config Files](hw/femu/docs/reference/scripts.md#configuration-files)
-
-### [Checking a Device](hw/femu/docs/guides/testing.md#guest-side-tests)
-
-### [SSD Layout Parameters](hw/femu/docs/modes/blackbox.md#capacity-and-geometry)
-
-### [Performance Tuning](hw/femu/docs/guides/performance-tuning.md)
-
-### [Advanced Configuration](hw/femu/docs/getting-started/requirements.md#memory)
-
-### [FTL Policies and Caches (BlackBox)](hw/femu/docs/modes/blackbox.md#garbage-collection)
-
-## Development
-
-All FEMU code, scripts and docs live under `hw/femu/`. A top-level
-`femu-scripts` link points to `hw/femu/scripts/`.
-
-### [Building from Source](hw/femu/docs/getting-started/build.md#debug-build)
-
-### [Code Structure](hw/femu/docs/development/code-structure.md)
-
-### [Adding New Features](hw/femu/docs/development/code-structure.md#making-a-change)
-
-### [Debugging](hw/femu/docs/guides/debugging.md)
-
-## Troubleshooting
-
-The [troubleshooting and FAQ page](hw/femu/docs/troubleshooting.md) answers
-the questions asked most often in the issue tracker;
-[build.md](hw/femu/docs/getting-started/build.md#common-build-errors) covers
-build errors.
-
-### [Common Issues](hw/femu/docs/troubleshooting.md)
-
-### [Performance Optimization](hw/femu/docs/guides/performance-tuning.md)
-
-### [Logging and Monitoring](hw/femu/docs/guides/debugging.md#where-messages-go)
-
-### Getting Help
-
-1. Check the [doc map](hw/femu/docs/README.md) and the [FAQ](hw/femu/docs/troubleshooting.md).
-2. Search [Issues](https://github.com/MoatLab/FEMU/issues) for similar problems.
-3. Ask in [GitHub Discussions](https://github.com/MoatLab/FEMU/discussions) or on [Discord](https://discord.gg/AgPTUJCw7).
-4. Contact the maintainers for research collaboration.
-
-## Research & Citation
-
-FEMU has been used in systems research published at ASPLOS, OSDI, SOSP, FAST,
-SIGCOMM, HPCA, DAC, DATE and other venues. **See the growing
-[list of research papers using FEMU](https://github.com/MoatLab/FEMU/wiki/Research-Papers-using-FEMU).**
-
-### Primary Citation
-
-If you use FEMU in your research, please cite our FAST 2018 paper. The same
-entry is in [CITATION.cff](CITATION.cff), which GitHub shows as "Cite this
-repository":
-
-```bibtex
-@inproceedings{Li+18-FEMU,
-  author    = {Huaicheng Li and Mingzhe Hao and Michael Hao Tong and
-               Swaminathan Sundararaman and Matias Bj{\o}rling and Haryadi S. Gunawi},
-  title     = {{The CASE of FEMU: Cheap, Accurate, Scalable and Extensible Flash Emulator}},
-  booktitle = {16th USENIX Conference on File and Storage Technologies (FAST 18)},
-  year      = {2018},
-}
-```
-
-If you use one of these modes, also cite the paper it comes from:
-
-- FDP: [WARP](hw/femu/docs/features/fdp.md#citation), *Characterizing and Emulating FDP SSDs with WARP* (FAST '26).
-- CXL SSD (`femu-cxl-ssd`): [Cylon](hw/femu/docs/modes/cxl-ssd.md#citation), *Cylon: Fast and Accurate Full-System Emulation of CXL-SSDs* (FAST '26).
-- CSD: [CEMU](hw/femu/docs/modes/csd.md#citation), *CEMU: Enabling Full-System Emulation of Computational Storage Beyond Hardware Limits* (ASPLOS '26).
-
-### [Related Publications](https://github.com/MoatLab/FEMU/wiki/Research-Papers-using-FEMU)
-
-## Contributing
-
-We welcome contributions from the community! FEMU is actively used in systems research worldwide.
-
-### [How to Contribute](CONTRIBUTING.md)
-
-### Contribution Guidelines
-
-[CONTRIBUTING.md](CONTRIBUTING.md) covers style (`scripts/checkpatch.pl`),
-tests, sign-off and pull requests. Document new properties and features under
-[`hw/femu/docs/`](hw/femu/docs/README.md), with usage examples, and add an
-entry to the [changelog](hw/femu/docs/CHANGELOG.md).
-
-### Research Collaborations
-
-We welcome research collaborations: joint paper development, access to
-advanced FEMU features, and performance optimization consulting. Email
-[huaicheng@cs.vt.edu](mailto:huaicheng@cs.vt.edu) with your research area,
-institution and timeline.
-
-## Support
-
-### Community Support
-
-[GitHub Issues](https://github.com/MoatLab/FEMU/issues) for bugs and feature
-requests, [GitHub Discussions](https://github.com/MoatLab/FEMU/discussions) and
-[Discord](https://discord.gg/AgPTUJCw7) for questions, and the
-[doc map](hw/femu/docs/README.md).
-
-### Professional Support
-
-For research institutions and industry partners: custom FEMU development and
-consulting, performance optimization services, training workshops and
-tutorials, and priority technical support. Contact
-[Huaicheng Li](mailto:huaicheng@cs.vt.edu), Virginia Tech.
-
-### Reporting Issues
-
-For a bug, include the host OS and kernel version, the FEMU commit, the full
-QEMU command line, the complete error messages or logs, the steps to
-reproduce, and what you expected; [reporting a bug](hw/femu/docs/guides/debugging.md#reporting-a-bug)
-has the full list. For a feature request, describe the use case and
-motivation, the technical requirements, and an implementation approach if you
-have one; consider contributing it.
-
-## License
-
-FEMU is released under the **GNU General Public License v2.0 or later**.
-
-```
-Copyright (C) 2018-2020 The University of Chicago
-Copyright (C) 2020-2022 Carnegie Mellon University
-Copyright (C) 2022-2026 Virginia Tech
-Copyright (C) 2018-2026 FEMU Contributors
-
-This program is free software; you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation; either version 2 of the License, or
-(at your option) any later version.
-
-This program is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-```
-
-Full license text: [GPL-2.0](https://www.gnu.org/licenses/old-licenses/gpl-2.0.en.html)
-
-### Third-Party Components
-
-FEMU incorporates code from QEMU (machine emulator and virtualizer, GPL
-v2.0), the QEMU NVMe controller, LightNVM (OpenChannel SSD support) and Linux
-kernel headers and interface definitions (GPL v2.0). See individual file
-headers for specific attribution details.
-
-## Acknowledgments
-
-### Research Community
-
-FEMU development is supported by the U.S. National Science Foundation
-([NSF POSE award #2550145](https://www.nsf.gov/awardsearch/showAward?AWD_ID=2550145)),
-the University of Chicago (2018-2020), Carnegie Mellon University (2020-2022) and
-Virginia Tech (2022-present) for development and maintenance, research collaborators
-(algorithm contributions and validation) and the systems community (feedback,
-bug reports and improvements).
-
-Any opinions, findings, and conclusions or recommendations expressed in this material are
-those of the authors and do not necessarily reflect the views of the National Science Foundation.
-
-### Technical Foundation
-
-FEMU builds upon QEMU/KVM (virtualization infrastructure), ideas from SSD
-simulators (SSDSim, FlashSim, VSSIM), hardware platforms (OpenSSD, DFC), and
-the NVMe, OpenChannel and ZNS specifications.
-
-### Contributors
-
-We thank all contributors who have helped improve FEMU: algorithm developers
-and performance optimizers, platform porting and compatibility testing,
-documentation improvements and examples, bug reports and feature suggestions.
+The step-by-step setup is in `exp/fdp_pilot/README.md` and `exp/fdp_pilot/SETUP_NOTES.md` (in Korean).
+
+## Limitations
+
+- **Repetitions:** 2–3 runs per configuration on one server, with no statistical test.
+- **Steady state:**
+  - No run reached steady state: WAF still differed by 5–14% between the middle and last thirds.
+  - The 70% gain shrank within each run, so the exact crossover point depends on the measurement window.
+- **Scope:**
+  - FEMU's II model, with uniform random overwrites only.
+  - FEMU opens an RU for every configured handle from the start, and one RU is about 1.5× larger relative to user capacity than on the device in Lan et al.
+  - Real FDP SSDs may behave differently.
+- **Indirect measures:** handle cost and placement gain depend on the control design.
+- **Mixed comparisons:**
+  - `lan5` was always compared against `lan` runs from other batches; `lan3` was also compared within the same batch.
+  - `lan3` and `lan5` used a separately patched build (`db_bench_torfs_map`) that no `lan` run used.
+  - `lan3` changes both the number of open RUs and which data is merged, so the two effects are not fully separated.
+- **Open question:** why placement gain was small at 85% (0.30% with three groups) is not explained, although it reproduced across runs.
+
+## References
+
+1. Lan et al. *FDP: The Data Placement Promise of Modern NVMe SSDs.* arXiv:2610.02676, 2026.
+2. Li et al. *The CASE of FEMU: Cheap, Accurate, Scalable and Extensible Flash Emulator.* FAST'18.
+3. Song et al. *Characterizing and Emulating FDP SSDs with WARP.* FAST'26.
+4. Moon et al. *eBPF-Driven Adaptive Lifetime-Aware Data Placement for Shared FDP SSDs.* arXiv:2611.06461, 2026.
+5. Oh et al. *MiDAS: Minimizing Write Amplification in Log-Structured Systems through Adaptive Group Number and Size Configuration.* FAST'24.
+
+## Acknowledgements and license
+
+- Built on [FEMU](https://github.com/MoatLab/FEMU) (v10.1), whose original README is kept as `README.femu.md`.
+- Uses the FDP implementation from WARP and the RocksDB level-hint patch from Lan et al.
+- Thanks to a labmate who ran the secondary-PC runs.
+- FEMU and QEMU are licensed under GPL-2.0; see `LICENSE` and `COPYING`.
