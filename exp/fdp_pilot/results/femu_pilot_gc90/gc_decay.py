@@ -2,10 +2,10 @@
 """gc_decay.py — 두 정책의 GC 복사를 출처로 나눠 비교 (기본 single vs lan).
 
   python3 gc_decay.py <결과 폴더> [사용률=0.70] [정책A=single] [정책B=lan]
-    결과 폴더: <정책>_u<U>/ 가 있는 곳 (예: 이 파일 옆 ingu, lab)
+    결과 폴더: <정책>_u<U>/ 가 있는 곳 (예: 이 파일 옆 pc2, lab)
     예: python3 gc_decay.py lab 0.93
-        python3 gc_decay.py ingu 0.93 lan lan3      (lan3 0번 칸 vs lan L0–L3 칸 비교)
-        python3 gc_decay.py ingu 0.93 single4 lan3  (열린 RU 4개 조건의 배치 효과)
+        python3 gc_decay.py pc2 0.93 lan lan3      (lan3 0번 칸 vs lan L0–L3 칸 비교)
+        python3 gc_decay.py pc2 0.93 single4 lan3  (열린 RU 4개 조건의 배치 효과)
         python3 gc_decay.py lab 0.93 lan lan5       (MANIFEST 칸 제거)
   위치: results 아래 → runcheck 스크립트 해시에서 빠짐 (run 검증·호스트/게스트 대조에 영향 없음)
 

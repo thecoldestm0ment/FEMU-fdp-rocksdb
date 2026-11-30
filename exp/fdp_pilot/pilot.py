@@ -10,7 +10,7 @@
   ruh         RUH(PID)별 상태를 읽어 "pid value" 줄들 출력 (RUH_METHOD=fdpstatus·custom)
   lbasize     장치의 LBA 크기(B)를 'nvme id-ns'로 읽어 출력 (RUAMW 단위, run마다 기록)
   ruhtypes    FDP 설정 로그(20h, 'nvme fdp configs')에서 RUH마다 "ruh II|PI" 출력
-  pcsummary   인구의 PC 보정 결과 요약 (최대 사용량, 레벨 비중, MANIFEST 비중)
+  pcsummary   pc2의 PC 보정 결과 요약 (최대 사용량, 레벨 비중, MANIFEST 비중)
   tsw         (스크립트용) stdin 줄마다 받은 시각을 붙여 저장하고, 정한 줄이 오면 단계 경계 이벤트를 기록
   logopen     (스크립트용) RocksDB LOG 의 "DB pointer" 줄 시각(epoch) 출력 = DB 가 열린 시각
   phasetimes  run 폴더의 phase_events.txt 로 단계별 시간 (time.txt)
@@ -478,7 +478,7 @@ def cmd_ruh(a):
         print(pid, ruamw)
 
 
-# ---------------- PC 보정 요약 (인구) ----------------
+# ---------------- PC 보정 요약 (pc2) ----------------
 
 def parse_levelstats(path):
     sizes = {}
