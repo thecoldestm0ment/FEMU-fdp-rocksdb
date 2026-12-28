@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "source_base": "972bda708c5675bd4ff95fb6cfc825b0706337c1",
+  "geometry": {
+    "secsz": 512,
+    "secs_per_pg": 8,
+    "pgs_per_blk": 256,
+    "blks_per_pl": 128,
+    "pls_per_lun": 1,
+    "luns_per_ch": 4,
+    "nchs": 4,
+    "devsz_mb": 1536
+  },
+  "fdp": {
+    "nrg": 1,
+    "nru": 128,
+    "nruh": 3,
+    "namespace_phls": [0, 1],
+    "isolation_mode": 2,
+    "gc_ruh": 2
+  },
+  "gc": {
+    "gc_thres_pcent": 90,
+    "gc_thres_pcent_high": 95,
+    "gc_strategy": 0
+  },
+  "nand_latency_ns": {
+    "pg_rd_lat": 40000,
+    "pg_wr_lat": 200000,
+    "blk_er_lat": 2000000,
+    "ch_xfer_lat": 0
+  },
+  "vm": {"vcpus": 4, "memory_mib": 4096, "ssh_port": 18080, "serial": "KVFDP-1A"},
+  "io": {"chunk_bytes": 1048576, "command_bytes": 131072, "queue_depth": 1}
+}
